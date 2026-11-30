@@ -138,7 +138,7 @@ Choose your own password. Use only letters and digits while developing. Special 
 cp .env.example .env
 ```
 
-Open `.env` and replace `change_me` with your password, in **both** lines:
+Open `.env` and replace `YOUR_PASSWORD` with your password, in **both** lines:
 
 ```
 DATABASE_URL=postgresql+psycopg://hse_user:change_me@localhost:5432/hse_intelligence
@@ -261,7 +261,7 @@ How the database tests work:
 
 - They run the **real Alembic migrations** against `TEST_DATABASE_URL`, so they also verify the migrations.
 - Each test runs inside a transaction that is **rolled back** afterwards, so tests don't leave data behind or affect each other.
-- At the end of the run, the test database is migrated back down (`downgrade base`). **`TEST_DATABASE_URL` must therefore never point at a database you care about.**
+- The test database schema remains migrated after the test run. Each test rolls back its own data changes. Keep `TEST_DATABASE_URL` pointing to a dedicated test database.
 - If `TEST_DATABASE_URL` is not set, the database tests are *skipped*, not failed. Check the summary line for `skipped`.
 
 > You may see a deprecation warning about `httpx` from the test client. It does not affect the results.
