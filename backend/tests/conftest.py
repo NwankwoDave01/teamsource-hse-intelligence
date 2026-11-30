@@ -29,9 +29,8 @@ def migrated_engine(test_database_url):
     engine = create_engine(test_database_url)
     yield engine
     engine.dispose()
-    subprocess.run([*alembic, "downgrade", "base"], cwd=BACKEND_DIR, env=env, check=True)
 
-
+    
 @pytest.fixture
 def db_session(migrated_engine):
     """A session whose changes are rolled back after every test."""
