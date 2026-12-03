@@ -107,22 +107,33 @@ def test_incidents_table_and_relationships(migrated_engine, db_session):
     assert incident.status == IncidentStatus.REPORTED.value
 
 
-def test_incident_db_constraints_enforced(db_session):
+@pytest.mark.parametrize(
+    "bad_overrides",
+    [
+        {"severity": "invalid_level"},
+        {"incident_type": "invalid_type"},
+        {"status": "invalid_status"},
+    ],
+)
+def test_incident_db_constraints_enforced(db_session, bad_overrides):
     org, _, _ = _seed_tenant(
         db_session,
         org_name="Constraint Org",
         site_name="Main Plant",
         user_email="ops@constraint.test",
     )
-    bad_incident = Incident(
-        organisation_id=org.id,
-        title="Invalid severity test",
-        description="Should fail DB check constraint.",
-        location="Line 1",
-        incident_type=IncidentType.OTHER.value,
-        severity="invalid_level",
-        incident_datetime=datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc),
-    )
+    fields = {
+        "organisation_id": org.id,
+        "title": "Invalid enum constraint test",
+        "description": "Should fail DB check constraint.",
+        "location": "Line 1",
+        "incident_type": IncidentType.OTHER.value,
+        "severity": IncidentSeverity.LOW.value,
+        "status": IncidentStatus.REPORTED.value,
+        "incident_datetime": datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc),
+    }
+    fields.update(bad_overrides)
+    bad_incident = Incident(**fields)
     db_session.add(bad_incident)
     with pytest.raises(IntegrityError):
         db_session.flush()
@@ -203,6 +214,38 @@ def test_create_incident_rejects_cross_org_user_and_site(client, db_session):
     assert wrong_site_resp.status_code == 404
 
 
+def test_inactive_org_and_inactive_user_rejected(client, db_session):
+    inactive_org, _, inactive_org_user = _seed_tenant(
+        db_session,
+        org_name="Inactive Org",
+        site_name="Closed Site",
+        user_email="inactive_org@test.local",
+        org_active=False,
+    )
+    inactive_org_resp = client.post(
+        "/api/v1/incidents",
+        json=_incident_payload(),
+        headers=_headers(inactive_org.id, inactive_org_user.id),
+    )
+    assert inactive_org_resp.status_code == 403
+
+    active_org, _, active_user = _seed_tenant(
+        db_session,
+        org_name="Active Org",
+        site_name="Open Site",
+        user_email="active_user@test.local",
+    )
+    active_user.is_active = False
+    db_session.flush()
+
+    inactive_user_resp = client.post(
+        "/api/v1/incidents",
+        json=_incident_payload(),
+        headers=_headers(active_org.id, active_user.id),
+    )
+    assert inactive_user_resp.status_code == 403
+
+
 def test_list_and_filter_incidents_isolated_by_organisation(client, db_session):
     org_a, _, user_a = _seed_tenant(
         db_session,
@@ -261,7 +304,11 @@ def test_list_and_filter_incidents_isolated_by_organisation(client, db_session):
 
     filtered = client.get(
         "/api/v1/incidents",
-        params={"severity": "critical", "status": "under_investigation"},
+        params={
+            "severity": "critical",
+            "status": "under_investigation",
+            "incident_type": "fire_or_explosion",
+        },
         headers=_headers(org_a.id),
     )
     assert filtered.status_code == 200
@@ -340,13 +387,13 @@ def test_get_incident_not_found_and_cross_org_blocked(client, db_session):
 
 
 def test_update_incident_partial_validation_and_isolation(client, db_session):
-    org_a, _, user_a = _seed_tenant(
+    org_a, site_a, user_a = _seed_tenant(
         db_session,
         org_name="Update Org A",
         site_name="Update Site A",
         user_email="upa@org.test",
     )
-    org_b, _, _ = _seed_tenant(
+    org_b, site_b, _ = _seed_tenant(
         db_session,
         org_name="Update Org B",
         site_name="Update Site B",
@@ -355,7 +402,7 @@ def test_update_incident_partial_validation_and_isolation(client, db_session):
 
     created = client.post(
         "/api/v1/incidents",
-        json=_incident_payload(),
+        json=_incident_payload(site_id=str(site_a.id)),
         headers=_headers(org_a.id, user_a.id),
     ).json()
     incident_id = created["id"]
@@ -370,13 +417,41 @@ def test_update_incident_partial_validation_and_isolation(client, db_session):
     assert updated["status"] == "resolved"
     assert updated["severity"] == "high"
     assert updated["title"] == created["title"]
+    assert updated["site_id"] == str(site_a.id)
 
-    protected_resp = client.patch(
+    clear_site_resp = client.patch(
         f"/api/v1/incidents/{incident_id}",
-        json={"organisation_id": str(org_b.id)},
+        json={"site_id": None},
         headers=_headers(org_a.id),
     )
-    assert protected_resp.status_code == 422
+    assert clear_site_resp.status_code == 200
+    assert clear_site_resp.json()["site_id"] is None
+
+    cross_org_site_patch = client.patch(
+        f"/api/v1/incidents/{incident_id}",
+        json={"site_id": str(site_b.id)},
+        headers=_headers(org_a.id),
+    )
+    assert cross_org_site_patch.status_code == 404
+
+    for protected_payload in (
+        {"organisation_id": str(org_b.id)},
+        {"reported_by": str(user_a.id)},
+        {"id": str(uuid.uuid4())},
+    ):
+        protected_resp = client.patch(
+            f"/api/v1/incidents/{incident_id}",
+            json=protected_payload,
+            headers=_headers(org_a.id),
+        )
+        assert protected_resp.status_code == 422
+
+    null_title_resp = client.patch(
+        f"/api/v1/incidents/{incident_id}",
+        json={"title": None},
+        headers=_headers(org_a.id),
+    )
+    assert null_title_resp.status_code == 422
 
     invalid_resp = client.patch(
         f"/api/v1/incidents/{incident_id}",

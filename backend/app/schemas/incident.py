@@ -20,10 +20,24 @@ def _normalize_datetime(value: datetime | None) -> datetime | None:
     return value
 
 
-class IncidentCreate(BaseModel):
-    """Payload for reporting a new HSE incident."""
+class _IncidentInputBase(BaseModel):
+    """Shared validation rules for incident create and update payloads."""
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("title", "description", "location", mode="before", check_fields=False)
+    @classmethod
+    def strip_text_fields(cls, value: object) -> object:
+        return _strip_optional_text(value)
+
+    @field_validator("incident_datetime", mode="after", check_fields=False)
+    @classmethod
+    def ensure_timezone_aware(cls, value: datetime | None) -> datetime | None:
+        return _normalize_datetime(value)
+
+
+class IncidentCreate(_IncidentInputBase):
+    """Payload for reporting a new HSE incident."""
 
     title: str = Field(..., min_length=3, max_length=200)
     description: str = Field(..., min_length=5, max_length=5000)
@@ -34,23 +48,9 @@ class IncidentCreate(BaseModel):
     status: IncidentStatus = IncidentStatus.REPORTED
     site_id: uuid.UUID | None = None
 
-    @field_validator("title", "description", "location", mode="before")
-    @classmethod
-    def strip_text_fields(cls, value: object) -> object:
-        return _strip_optional_text(value)
 
-    @field_validator("incident_datetime", mode="after")
-    @classmethod
-    def ensure_timezone_aware(cls, value: datetime) -> datetime:
-        normalized = _normalize_datetime(value)
-        assert normalized is not None
-        return normalized
-
-
-class IncidentUpdate(BaseModel):
+class IncidentUpdate(_IncidentInputBase):
     """Payload for partially updating an existing HSE incident."""
-
-    model_config = ConfigDict(extra="forbid")
 
     title: str | None = Field(default=None, min_length=3, max_length=200)
     description: str | None = Field(default=None, min_length=5, max_length=5000)
@@ -60,16 +60,6 @@ class IncidentUpdate(BaseModel):
     incident_datetime: datetime | None = None
     status: IncidentStatus | None = None
     site_id: uuid.UUID | None = None
-
-    @field_validator("title", "description", "location", mode="before")
-    @classmethod
-    def strip_text_fields(cls, value: object) -> object:
-        return _strip_optional_text(value)
-
-    @field_validator("incident_datetime", mode="after")
-    @classmethod
-    def ensure_timezone_aware(cls, value: datetime | None) -> datetime | None:
-        return _normalize_datetime(value)
 
     @model_validator(mode="after")
     def validate_non_nullable_updates(self) -> "IncidentUpdate":
