@@ -23,3 +23,7 @@ class User(TimestampMixin, Base):
 
     organisation: Mapped["Organisation"] = relationship(back_populates="users")
     site: Mapped["Site | None"] = relationship(back_populates="users")
+    reported_incidents: Mapped[list["Incident"]] = relationship(
+        back_populates="reporter",
+        foreign_keys="Incident.reported_by",
+    )
