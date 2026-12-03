@@ -15,3 +15,4 @@ class Organisation(TimestampMixin, Base):
 
     sites: Mapped[list["Site"]] = relationship(back_populates="organisation")
     users: Mapped[list["User"]] = relationship(back_populates="organisation")
+    incidents: Mapped[list["Incident"]] = relationship(back_populates="organisation")
