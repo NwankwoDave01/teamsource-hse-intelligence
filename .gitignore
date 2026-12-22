@@ -218,3 +218,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# The Python template above ignores every lib/ folder; keep the frontend source.
+!frontend/src/lib/

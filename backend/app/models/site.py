@@ -1,9 +1,18 @@
 import uuid
+from typing import TYPE_CHECKING
 
 from sqlalchemy import ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
+
+if TYPE_CHECKING:
+    from app.models.capa import CapaAction
+    from app.models.hazard import Hazard
+    from app.models.incident import Incident
+    from app.models.inspection import Inspection
+    from app.models.organisation import Organisation
+    from app.models.user import User
 
 
 class Site(TimestampMixin, Base):
@@ -21,3 +30,7 @@ class Site(TimestampMixin, Base):
 
     organisation: Mapped["Organisation"] = relationship(back_populates="sites")
     users: Mapped[list["User"]] = relationship(back_populates="site")
+    incidents: Mapped[list["Incident"]] = relationship(back_populates="site")
+    hazards: Mapped[list["Hazard"]] = relationship(back_populates="site")
+    inspections: Mapped[list["Inspection"]] = relationship(back_populates="site")
+    capa_actions: Mapped[list["CapaAction"]] = relationship(back_populates="site")

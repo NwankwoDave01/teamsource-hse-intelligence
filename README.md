@@ -372,7 +372,7 @@ teamsource-hse-intelligence/
 │   └── requirements.txt
 │
 ├── frontend/
-│   └── (React application - to be established)
+│   └── (React + TypeScript application, built with Vite)
 │
 ├── ai/
 │   └── (AI services - to be established)
@@ -450,7 +450,7 @@ python -m uvicorn app.main:app --app-dir backend --reload
 - Health check: http://127.0.0.1:8000/health
 - Interactive API documentation: http://127.0.0.1:8000/docs
 
-Database connection configuration and frontend setup instructions will be added when those stages are implemented.
+See [backend/README.md](backend/README.md) for database, backend and frontend setup.
 
 ## 12. GitHub Collaboration Workflow
 
@@ -536,22 +536,9 @@ These are future possibilities, not commitments for the initial MVP.
 
 **Repository:** [GitHub Repository](https://github.com/NwankwoDave01/teamsource-hse-intelligence)
 
-**Current development stage:** Environment preparation and technical onboarding.
+**Current development stage:** Core HSE platform (Tasks 001 to 004): authentication and roles, incidents, hazards, inspections, CAPA, analytics, notifications and the React frontend. AI features are not started.
 
-| Component | Current status |
-|---|---|
-| GitHub repository | Set up |
-| Main and develop branches | Set up |
-| Project folder structure | Created |
-| Python 3.13 environment | Set up |
-| FastAPI dependencies | Installed |
-| FastAPI starter application | Created and tested |
-| PostgreSQL 18 | Installed and running |
-| Development database | Created |
-| Python-to-PostgreSQL connection | Pending |
-| React application | Pending |
-| Database models and migrations | Pending |
-| HSE product modules | Pending |
+Setup and run instructions: [backend/README.md](backend/README.md).
 
 ## 16. Project Vision
 
