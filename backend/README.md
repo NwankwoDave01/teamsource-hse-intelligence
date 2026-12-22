@@ -7,6 +7,7 @@ Built with **Python 3.13**, **FastAPI**, **PostgreSQL**, **SQLAlchemy** and **Al
 > **Current status**
 > - Task 001: FastAPI foundation, health check, schemas, service layer, tests
 > - Task 002: PostgreSQL integration, environment-based configuration, Alembic migrations, and the initial Organisation, Site and User models
+> - Task 003: Incident management module (`incidents` table, Alembic migration, schemas, service layer, `/api/v1/incidents` CRUD endpoints, multi-tenant isolation, tests)
 
 ---
 
@@ -103,6 +104,8 @@ pip install -r requirements.txt
 | `pydantic-settings` | Configuration from environment variables |
 | `pytest` | Test runner |
 | `httpx` | Required by FastAPI's `TestClient` |
+| `python-dotenv` | Loads `.env` for the tests |
+| `pyjwt`, `bcrypt`, `email-validator` | Sign-in tokens, password hashing, email validation |
 
 When you add a dependency, add it to this file by hand and mention it in your pull request. Do **not** overwrite the file with `pip freeze`, because that captures every installed package, including unrelated ones.
 
@@ -178,14 +181,16 @@ Confirm they exist:
 psql "postgresql://hse_user:your_password@127.0.0.1:5432/hse_intelligence" -c "\dt"
 ```
 
-You should see `organisations`, `sites`, `users` and `alembic_version`.
+You should see `organisations`, `sites`, `users`, `incidents` and `alembic_version`.
 
 ### Data model
 
 ```
 Organisation ──< Site
      │            │
-     └───────< User >──(optional)── Site
+     ├───────< User >──(optional)── Site
+     │            │
+     └───────< Incident >──(optional)── Site / User (reported_by)
 ```
 
 | Table | Key columns | Notes |
@@ -193,6 +198,7 @@ Organisation ──< Site
 | `organisations` | `id` (UUID), `name` (unique), `is_active` | A customer company. The top of the multi-tenant hierarchy. |
 | `sites` | `id`, `organisation_id`, `name`, `location` | Name is unique **within** an organisation. |
 | `users` | `id`, `organisation_id`, `site_id` (optional), `email` (unique), `full_name`, `role`, `is_active` | Every user belongs to one organisation. |
+| `incidents` | `id`, `organisation_id`, `site_id` (optional), `reported_by` (optional), `title`, `description`, `location`, `incident_type`, `severity`, `incident_datetime`, `status`, `deleted_at` | Scoped to one organisation. Soft-deleted via `deleted_at` for HSE auditability. |
 
 Design decisions:
 
@@ -236,6 +242,28 @@ curl http://127.0.0.1:8000/health
   "version": "0.1.0"
 }
 ```
+
+### Incident Management API (`/api/v1/incidents`)
+
+All incident operations are scoped to the signed-in user's organisation and site. Sign in with `POST /api/v1/auth/login` and send `Authorization: Bearer <token>`.
+
+The `X-Organisation-Id` / `X-User-Id` headers are **development only**. They are ignored unless `ALLOW_DEV_HEADERS=true`, and the app refuses to start with that setting in production.
+
+Endpoints:
+
+| Method | Path | Status | Purpose |
+|---|---|---|---|
+| `POST` | `/api/v1/incidents` | `201` | Report a new incident |
+| `GET` | `/api/v1/incidents` | `200` | List organisation incidents (supports `limit`, `offset`, `severity`, `status`, `incident_type`, `site_id`, `date_from`, `date_to`) |
+| `GET` | `/api/v1/incidents/{incident_id}` | `200` | Retrieve a single incident in the active organisation |
+| `PATCH` | `/api/v1/incidents/{incident_id}` | `200` | Partially update an incident (protected ownership fields are rejected) |
+| `DELETE` | `/api/v1/incidents/{incident_id}` | `204` | Archive (soft-delete) an incident by setting `deleted_at` |
+
+Supported enum values:
+
+- **`incident_type`**: `injury`, `near_miss`, `property_damage`, `environmental_incident`, `unsafe_act`, `unsafe_condition`, `fire_or_explosion`, `equipment_failure`, `other`
+- **`severity`**: `low`, `medium`, `high`, `critical`
+- **`status`**: `reported`, `under_investigation`, `resolved`, `closed`
 
 ---
 
@@ -323,23 +351,29 @@ teamsource-hse-intelligence/
     ├── app/
     │   ├── main.py               # Creates the FastAPI app and registers routes
     │   ├── api/
+    │   │   ├── dependencies.py   # Replaceable multi-tenant context dependency
     │   │   ├── routes/
     │   │   │   └── health.py     # HTTP endpoints (thin: receive request, call service)
-    │   │   └── v1/               # Reserved for versioned API routes
+    │   │   └── v1/
+    │   │       └── incidents.py  # Versioned incident management endpoints
     │   ├── core/
     │   │   └── config.py         # Settings loaded from environment variables
     │   ├── db/
     │   │   ├── base.py           # SQLAlchemy Base and the timestamp mixin
     │   │   └── session.py        # Engine, session factory and get_db dependency
-    │   ├── models/               # SQLAlchemy models (Organisation, Site, User)
+    │   ├── models/               # SQLAlchemy models (Organisation, Site, User, Incident)
     │   ├── schemas/
-    │   │   └── health.py         # Pydantic models: shape and validation of data
+    │   │   ├── health.py         # Health check schema
+    │   │   └── incident.py       # Incident request/response schemas and validation
     │   └── services/
-    │       └── health_service.py # Business logic (no HTTP knowledge)
+    │       ├── health_service.py # Health check logic
+    │       └── incident_service.py # Incident business logic and tenant scoping
     └── tests/
         ├── conftest.py           # Shared fixtures (test database, sessions)
         ├── test_health.py        # Health endpoint tests
-        └── test_database.py      # Database, migration and relationship tests
+        ├── test_database.py      # Database, migration and relationship tests
+        ├── test_incident_schemas.py # Incident Pydantic schema validation tests
+        └── test_incidents.py     # Incident API, tenant isolation and DB tests
 ```
 
 ### How the pieces connect
@@ -465,7 +499,19 @@ Habits that avoid conflicts:
 
 - [x] Task 001: FastAPI foundation, health check, schemas, service layer, tests
 - [x] Task 002: PostgreSQL, SQLAlchemy models and Alembic migrations
-- [ ] Task 003: Incident management module (report, list, view, update, delete)
-- [ ] Authentication and role-based permissions
-- [ ] React frontend integration
+- [x] Task 003: Incident management module (report, list, view, update, delete)
+- [x] Task 004: authentication and roles, hazards, inspections, CAPA, analytics, notifications, React frontend
 - [ ] AI-powered incident analysis
+
+## Frontend (React)
+
+Needs Node 20.19+ or 22.12+. Keep the backend running, then in a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173 and choose **Register an organisation** to create the first administrator.
+`npm run build` type-checks and builds for production.
